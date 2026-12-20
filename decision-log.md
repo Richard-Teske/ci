@@ -44,3 +44,11 @@
 **Decisão**: Adicionar os inputs opcionais `build-context` e `image-name`. A versão é extraída do `pyproject.toml` no contexto de build e o nome customizado é relativo ao namespace GHCR do proprietário. O caminho do Dockerfile continua relativo à raiz do repositório chamador.
 
 **Impacto**: Os consumidores atuais mantêm o contexto raiz, o nome do repositório, as plataformas padrão e a proteção contra sobrescrita de tags. Monorepos podem reutilizar o mesmo workflow para build e publicação por aplicação.
+
+# 2026-12-20 - Contextos BuildKit adicionais
+
+**Contexto**: O monorepo Teske APIs precisa compartilhar uma biblioteca Python entre imagens mantendo contextos de build independentes.
+
+**Decisão**: Adicionar o input opcional `build-contexts`, repassado à action Docker Build & Push.
+
+**Impacto**: Aplicações podem fornecer contextos nomeados para arquivos compartilhados. Os demais consumidores mantêm o build existente quando o input é omitido.

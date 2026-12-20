@@ -64,6 +64,7 @@ Por padrão, o workflow extrai a versão do `pyproject.toml` presente na raiz do
 | `platforms` | string | não | `"linux/amd64,linux/arm64"` | Plataformas alvo separadas por vírgula (ex: `"linux/amd64,linux/arm64,linux/arm/v7"`) |
 | `build-context` | string | não | `"."` | Diretório de contexto Docker, relativo à raiz do repositório, que contém o `pyproject.toml` da aplicação |
 | `image-name` | string | não | Nome do repositório chamador | Nome da imagem dentro de `ghcr.io/<owner>`, inclusive caminhos como `my-repo/my-api` |
+| `build-contexts` | string | não | `""` | Contextos BuildKit adicionais, no formato `nome=caminho`, um por linha |
 
 ### Condições de falha
 

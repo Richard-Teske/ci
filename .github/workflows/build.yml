@@ -33,6 +33,12 @@ on:
         type: string
         required: false
         default: ""
+      build-contexts:
+        description: >
+          Optional newline-separated named BuildKit contexts (name=path).
+        type: string
+        required: false
+        default: ""
 
 jobs:
   build-and-push:
@@ -138,6 +144,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ${{ inputs.build-context }}
+          build-contexts: ${{ inputs.build-contexts }}
           file: ${{ inputs.dockerfile-path }}
           platforms: ${{ inputs.platforms }}
           push: true
