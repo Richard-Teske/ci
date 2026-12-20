@@ -49,11 +49,11 @@ jobs:
 
 Construção de imagem Docker multi-arquitetura e push para o GitHub Container Registry (GHCR).
 
-O workflow extrai a versão do `pyproject.toml` presente na raiz do repositório chamador e monta a tag no formato `<repository-name>:<version>`. Antes do push, verifica se a tag já existe no GHCR — falhando explicitamente caso positivo para evitar sobrescrita acidental. O build é realizado via Docker Buildx com emulação QEMU, produzindo um único manifesto OCI multi-arch.
+Por padrão, o workflow extrai a versão do `pyproject.toml` presente na raiz do repositório chamador e monta a tag no formato `<repository-name>:<version>`. Para monorepos, os inputs opcionais `build-context` e `image-name` permitem definir o diretório de build e o nome da imagem dentro do namespace GHCR do proprietário. Antes do push, a pipeline verifica se a tag já existe no GHCR e falha caso positivo para evitar sobrescrita acidental. O build é realizado via Docker Buildx com emulação QEMU, produzindo um único manifesto OCI multi-arch.
 
 **Pré-requisitos no repositório chamador:**
 
-- Arquivo `pyproject.toml` na raiz com campo `version` preenchido (ex: `version = "1.0.0"`).
+- Arquivo `pyproject.toml` no contexto de build (raiz por padrão) com campo `version` preenchido (ex: `version = "1.0.0"`).
 - `Dockerfile` presente (na raiz ou no path fornecido via input).
 
 ### Inputs
@@ -62,15 +62,18 @@ O workflow extrai a versão do `pyproject.toml` presente na raiz do repositório
 |---|---|---|---|---|
 | `dockerfile-path` | string | não | `"Dockerfile"` | Path do `Dockerfile` no repositório chamador. Se o arquivo não existir, o workflow falha |
 | `platforms` | string | não | `"linux/amd64,linux/arm64"` | Plataformas alvo separadas por vírgula (ex: `"linux/amd64,linux/arm64,linux/arm/v7"`) |
+| `build-context` | string | não | `"."` | Diretório de contexto Docker, relativo à raiz do repositório, que contém o `pyproject.toml` da aplicação |
+| `image-name` | string | não | Nome do repositório chamador | Nome da imagem dentro de `ghcr.io/<owner>`, inclusive caminhos como `my-repo/my-api` |
 
 ### Condições de falha
 
 | Condição | Comportamento |
 |---|---|
 | `Dockerfile` não encontrado no path informado | ❌ Falha com mensagem de erro |
-| `pyproject.toml` ausente na raiz | ❌ Falha com mensagem de erro |
+| Contexto de build não encontrado | ❌ Falha com mensagem de erro |
+| `pyproject.toml` ausente no contexto | ❌ Falha com mensagem de erro |
 | Campo `version` ausente ou vazio no `pyproject.toml` | ❌ Falha com mensagem de erro |
-| Tag `<repo>:<version>` já existe no GHCR | ❌ Falha com mensagem de erro |
+| Tag `<image-name>:<version>` já existe no GHCR | ❌ Falha com mensagem de erro |
 
 ### Exemplo
 
@@ -92,6 +95,22 @@ jobs:
     #   dockerfile-path: "docker/Dockerfile"
     #   platforms: "linux/amd64,linux/arm64,linux/arm/v7"
 ```
+
+Para construir uma aplicação de um monorepo com Dockerfile compartilhado na raiz:
+
+```yaml
+jobs:
+  docker:
+    uses: <org>/ci/.github/workflows/build.yml@main
+    permissions:
+      contents: read
+      packages: write
+    with:
+      build-context: "spam-detector"
+      image-name: "teske-apis/spam-detector"
+```
+
+Nesse caso, o workflow utiliza `Dockerfile` na raiz, lê a versão de `spam-detector/pyproject.toml` e publica `ghcr.io/<owner>/teske-apis/spam-detector:<version>`. O Dockerfile permanece relativo à raiz do repositório e o `.dockerignore` é selecionado pelo contexto de build.
 
 ### Permissões necessárias
 

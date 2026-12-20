@@ -19,6 +19,20 @@ on:
         type: string
         required: false
         default: "linux/amd64,linux/arm64"
+      build-context:
+        description: >
+          Docker build context relative to the caller's repository.
+          Its pyproject.toml supplies the image version.
+        type: string
+        required: false
+        default: "."
+      image-name:
+        description: >
+          Image name within the caller's GHCR owner namespace.
+          When omitted, the caller repository name is used.
+        type: string
+        required: false
+        default: ""
 
 jobs:
   build-and-push:
@@ -33,36 +47,65 @@ jobs:
       - name: Checkout caller repository
         uses: actions/checkout@v4
 
-      - name: Validate Dockerfile
+      - name: Validate build paths
+        env:
+          DOCKERFILE_PATH: ${{ inputs.dockerfile-path }}
+          BUILD_CONTEXT: ${{ inputs.build-context }}
         run: |
-          if [ ! -f "${{ inputs.dockerfile-path }}" ]; then
-            echo "::error::Dockerfile not found at '${{ inputs.dockerfile-path }}'. Ensure the file exists in the repository."
+          if [ ! -f "$DOCKERFILE_PATH" ]; then
+            echo "::error::Dockerfile not found at '$DOCKERFILE_PATH'. Ensure the file exists in the repository."
+            exit 1
+          fi
+          if [ ! -d "$BUILD_CONTEXT" ]; then
+            echo "::error::Build context not found at '$BUILD_CONTEXT'. Ensure the directory exists in the repository."
+            exit 1
+          fi
+          CONTEXT_PATH=$(realpath -- "$BUILD_CONTEXT")
+          REPOSITORY_PATH=$(realpath -- "$GITHUB_WORKSPACE")
+          if [[ "$CONTEXT_PATH" != "$REPOSITORY_PATH" && "$CONTEXT_PATH" != "$REPOSITORY_PATH/"* ]]; then
+            echo "::error::The build context must be inside the caller's repository."
             exit 1
           fi
 
       - name: Extract version from pyproject.toml
         id: version
+        env:
+          BUILD_CONTEXT: ${{ inputs.build-context }}
         run: |
           set -eo pipefail
-          if [ ! -f "pyproject.toml" ]; then
-            echo "::error::pyproject.toml not found at the root of the repository. A valid pyproject.toml with a version field is required."
+          PROJECT_FILE="${BUILD_CONTEXT%/}/pyproject.toml"
+          if [ ! -f "$PROJECT_FILE" ]; then
+            echo "::error::pyproject.toml not found at '$PROJECT_FILE'. A valid pyproject.toml with a version field is required."
             exit 1
           fi
-          VERSION=$(grep -E "^version\s*=" pyproject.toml | head -1 | sed -E "s/.*=\s*['\"]([^'\"]+)['\"].*/\1/")
+          VERSION=$(grep -m 1 -E '^version[[:space:]]*=' "$PROJECT_FILE" | sed -nE "s/^version[[:space:]]*=[[:space:]]*['\"]([^'\"]+)['\"].*/\1/p" || true)
           if [ -z "$VERSION" ]; then
-            echo "::error::Could not extract the version field from pyproject.toml. Ensure the file contains a valid version declaration (e.g. version = \"1.0.0\")."
+            echo "::error::Could not extract the version field from '$PROJECT_FILE'. Ensure the file contains a valid version declaration (e.g. version = \"1.0.0\")."
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "::error::The version in '$PROJECT_FILE' is not a valid Docker image tag."
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Set image metadata
         id: meta
+        env:
+          REPO: ${{ github.event.repository.name }}
+          OWNER: ${{ github.repository_owner }}
+          CUSTOM_IMAGE_NAME: ${{ inputs.image-name }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          REPO="${{ github.event.repository.name }}"
-          OWNER="${{ github.repository_owner }}"
-          VERSION="${{ steps.version.outputs.version }}"
           # GHCR requires image names to be lowercase
-          IMAGE="ghcr.io/${OWNER,,}/${REPO,,}"
+          IMAGE_NAME="${CUSTOM_IMAGE_NAME:-$REPO}"
+          IMAGE_NAME="${IMAGE_NAME,,}"
+          NAME_COMPONENT='[a-z0-9]+(([._]|__|-+)[a-z0-9]+)*'
+          if [[ ! "$IMAGE_NAME" =~ ^${NAME_COMPONENT}(/${NAME_COMPONENT})*$ ]]; then
+            echo "::error::Invalid GHCR image name. Provide a name relative to the caller's owner namespace."
+            exit 1
+          fi
+          IMAGE="ghcr.io/${OWNER,,}/${IMAGE_NAME}"
           TAG="${IMAGE}:${VERSION}"
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -81,10 +124,12 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Check if tag already exists in GHCR
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          BUILD_CONTEXT: ${{ inputs.build-context }}
         run: |
-          TAG="${{ steps.meta.outputs.tag }}"
           if docker manifest inspect "$TAG" > /dev/null 2>&1; then
-            echo "::error::Tag '$TAG' already exists in GHCR. Bump the version in pyproject.toml before pushing a new image."
+            echo "::error::Tag '$TAG' already exists in GHCR. Bump the version in '${BUILD_CONTEXT%/}/pyproject.toml' before pushing a new image."
             exit 1
           fi
           echo "Tag '$TAG' does not exist in GHCR. Proceeding with build and push."
@@ -92,7 +137,7 @@ jobs:
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: ${{ inputs.build-context }}
           file: ${{ inputs.dockerfile-path }}
           platforms: ${{ inputs.platforms }}
           push: true

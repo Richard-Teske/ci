@@ -36,3 +36,11 @@
 
 **Impacto**: O GHCR passa a armazenar um manifesto de índice OCI multi-arch por tag. Clientes Docker em qualquer arquitetura suportada baixam automaticamente a camada correta via `docker pull`, sem necessidade de tags separadas por plataforma.
 
+
+# 2026-12-20 - Contexto e imagem customizados no workflow Docker
+
+**Contexto**: O workflow reutilizável de publicação Docker atende repositórios com uma única aplicação, mas o monorepo `teske-apis` requer uma imagem e uma versão independentes por API.
+
+**Decisão**: Adicionar os inputs opcionais `build-context` e `image-name`. A versão é extraída do `pyproject.toml` no contexto de build e o nome customizado é relativo ao namespace GHCR do proprietário. O caminho do Dockerfile continua relativo à raiz do repositório chamador.
+
+**Impacto**: Os consumidores atuais mantêm o contexto raiz, o nome do repositório, as plataformas padrão e a proteção contra sobrescrita de tags. Monorepos podem reutilizar o mesmo workflow para build e publicação por aplicação.
